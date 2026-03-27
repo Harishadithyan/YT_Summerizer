@@ -28,15 +28,27 @@ def get_video_id(url):
     return None
 
 
+# ✅ ROBUST TRANSCRIPT FETCH (MAIN FIX 🔥)
 def fetch_transcript(video_id):
     try:
-        return YouTubeTranscriptApi.get_transcript(video_id)
+        # Try English captions
+        return YouTubeTranscriptApi.get_transcript(video_id, languages=['en'])
     except:
         try:
-            api = YouTubeTranscriptApi()
-            return api.fetch(video_id)
-        except:
+            # Try all available transcripts (including auto-generated)
+            transcript_list = YouTubeTranscriptApi.list_transcripts(video_id)
+
+            for transcript in transcript_list:
+                try:
+                    return transcript.fetch()
+                except:
+                    continue
+
+        except Exception as e:
+            print("TRANSCRIPT ERROR:", str(e))
             return None
+
+    return None
 
 
 def extract_text(transcript):
@@ -57,7 +69,7 @@ def summarize():
         data = request.get_json()
         url = data.get("url")
 
-        print("URL RECEIVED:", url)
+        print("URL:", url)
 
         if not url:
             return jsonify({"error": "No URL provided"}), 400
@@ -74,10 +86,12 @@ def summarize():
 
         transcript = fetch_transcript(video_id)
 
+        print("TRANSCRIPT:", "FOUND" if transcript else "NOT FOUND")
+
         if not transcript:
             return jsonify({
-                "error": "Transcript not available for this video"
-            }), 200   # ✅ changed from 400
+                "error": "No captions available for this video"
+            })
 
         text = extract_text(transcript)[:6000]
 
@@ -87,10 +101,8 @@ Return ONLY valid JSON.
 STRICT RULES:
 - No markdown
 - No explanation outside JSON
-- Summary must be VERY detailed (200–300 words minimum)
-- Explain like a teacher
-- Include examples
-- Provide key learning points
+- Summary must be detailed
+- Provide key points
 - Exactly 5 MCQs
 
 Format:
@@ -129,11 +141,15 @@ Transcript:
 
         print("RAW AI RESPONSE:", result)
 
+        # ✅ SAFE JSON PARSE (NO CRASH)
         try:
             parsed = json.loads(result)
-        except Exception as e:
-            print("JSON ERROR:", e)
-            return jsonify({"error": "AI returned invalid JSON"}), 500
+        except:
+            parsed = {
+                "summary": result,
+                "key_points": [],
+                "quiz": {"mcq": []}
+            }
 
         cache[video_id] = parsed
         return jsonify(parsed)
