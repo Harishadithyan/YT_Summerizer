@@ -14,19 +14,27 @@ client = OpenAI(
 
 cache = {}
 
+# ✅ FIXED VIDEO ID EXTRACTION
 def get_video_id(url):
+    if not url:
+        return None
+
     if "youtu.be" in url:
         return url.split("/")[-1].split("?")[0]
-    return url.split("watch?v=")[-1]
+
+    if "watch?v=" in url:
+        return url.split("watch?v=")[-1].split("&")[0]
+
+    return None
 
 
 def fetch_transcript(video_id):
     try:
-        api = YouTubeTranscriptApi()
-        return api.fetch(video_id)
+        return YouTubeTranscriptApi.get_transcript(video_id)
     except:
         try:
-            return YouTubeTranscriptApi.get_transcript(video_id)
+            api = YouTubeTranscriptApi()
+            return api.fetch(video_id)
         except:
             return None
 
@@ -40,18 +48,26 @@ def extract_text(transcript):
 
 @app.route("/", methods=["GET"])
 def home():
-    return "Hello"
+    return "Backend Running ✅"
+
 
 @app.route("/summarize", methods=["POST"])
 def summarize():
     try:
-        data = request.json
+        data = request.get_json()
         url = data.get("url")
+
+        print("URL RECEIVED:", url)
 
         if not url:
             return jsonify({"error": "No URL provided"}), 400
 
         video_id = get_video_id(url)
+
+        if not video_id:
+            return jsonify({"error": "Invalid YouTube URL"}), 400
+
+        print("VIDEO ID:", video_id)
 
         if video_id in cache:
             return jsonify(cache[video_id])
@@ -59,50 +75,42 @@ def summarize():
         transcript = fetch_transcript(video_id)
 
         if not transcript:
-            return jsonify({"error": "Transcript not available"}), 400
+            return jsonify({
+                "error": "Transcript not available for this video"
+            }), 200   # ✅ changed from 400
 
         text = extract_text(transcript)[:6000]
 
         prompt = f"""
-            Return ONLY valid JSON.
+Return ONLY valid JSON.
 
-            STRICT RULES:
-            - No markdown
-            - No explanation outside JSON
-            - Summary must be VERY detailed (200–300 words minimum)
-            - Explain like a teacher (simple + clear)
-            - Include examples if possible
-            - Break explanation into multiple paragraphs inside the summary
-            - Cover: introduction, main concepts, and conclusion
-            - Provide clear key learning points
-            - Exactly 5 MCQs
+STRICT RULES:
+- No markdown
+- No explanation outside JSON
+- Summary must be VERY detailed (200–300 words minimum)
+- Explain like a teacher
+- Include examples
+- Provide key learning points
+- Exactly 5 MCQs
 
-            Format:
-            {{
-            "summary": "... (multi-paragraph, detailed explanation, 200-300 words)",
-            "key_points": [
-            "important concept 1",
-            "important concept 2",
-            "important concept 3",
-            "important concept 4",
-            "important concept 5"
-            ],
-            "quiz": {{
-            "mcq": [
-                {{
-                "question": "...",
-                "options": ["option1","option2","option3","option4"],
-                "answer": "option1"
-                }}
-            ]
-            }}
-            }}
+Format:
+{{
+"summary": "...",
+"key_points": ["...", "...", "...", "...", "..."],
+"quiz": {{
+    "mcq": [
+        {{
+        "question": "...",
+        "options": ["a","b","c","d"],
+        "answer": "a"
+        }}
+    ]
+}}
+}}
 
-            Transcript:
-            {text}
-            """      
-
-        print("PROMPT:", prompt)
+Transcript:
+{text}
+"""
 
         completion = client.chat.completions.create(
             model="meta-llama/Llama-3.1-8B-Instruct",
@@ -115,7 +123,7 @@ def summarize():
 
         result = completion.choices[0].message.content
 
-        # CLEAN RESPONSE
+        # ✅ CLEAN RESPONSE
         result = result.replace("```json", "").replace("```", "").strip()
         result = re.sub(r"\*\*", "", result)
 
@@ -136,4 +144,4 @@ def summarize():
 
 
 if __name__ == "__main__":
-    app.run()
+    app.run(debug=True)
